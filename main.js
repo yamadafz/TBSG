@@ -549,6 +549,8 @@ ipcMain.handle('import-excel', async () => {
     const colIdx = (name) => headers.indexOf(name);
 
     let imported = 0;
+    let newlyAdded = 0;
+    const newNames = [];
     for (let i = headerIdx + 1; i < rows.length; i++) {
       const row = rows[i];
       if (!row || !row[colIdx('企业名称')]) continue;
@@ -569,6 +571,12 @@ ipcMain.handle('import-excel', async () => {
         district: row[colIdx('所属区县')] || ''
       };
 
+      // 统计是否为新增（之前不存在）
+      const existing = companyCache.getCached(item.name);
+      if (!existing) {
+        newlyAdded++;
+        newNames.push(item.name);
+      }
       companyCache.setCache(item.name, item);
       imported++;
     }
@@ -577,7 +585,7 @@ ipcMain.handle('import-excel', async () => {
     const totalAfter = companyCache.getCacheStats().total;
     const newAdded = totalAfter - (totalAfter - imported); // 实际就是imported，但重复的会覆盖
 
-    return { success: true, count: imported, file: path.basename(filePath), totalInCache: totalAfter };
+    return { success: true, count: imported, newlyAdded, newNames, file: path.basename(filePath), totalInCache: totalAfter };
   } catch (e) {
     return { success: false, error: e.message };
   }

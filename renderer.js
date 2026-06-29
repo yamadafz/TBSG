@@ -119,29 +119,11 @@ async function loadCachedCompanies() {
       container.appendChild(loadMoreBtn);
     }
 
-    // 绑定清除按钮
-    document.getElementById('clearCachedListBtn').addEventListener('click', () => {
-      showingCachedList = false;
-      cachedMarkers.forEach(m => map.remove(m));
-      cachedMarkers = [];
-      loadStores();
-    });
-
-    // 筛选新店按钮
-    document.getElementById('filterNewBtn').addEventListener('click', () => {
-      const months = prompt('显示几个月内注册的新店？', '2');
-      if (!months) return;
-      const m = parseInt(months);
-      if (isNaN(m) || m < 1) return;
-      filterCachedByMonths(validCached, m);
-    });
-
-    // 隐藏/显示标点按钮
-    document.getElementById('toggleMarkersBtn').addEventListener('click', toggleCachedMarkers);
-
-    // 绑定列表点击 - 点击卡片即时定位
-    container.addEventListener('click', handleCachedListClick);
+    // 事件由全局委托 globalStoreListClick 统一处理
     showingCachedList = true;
+
+    // 填充区域下拉筛选
+    populateDistrictFilter();
 
     // 使用标记聚合（MarkerCluster）提升大量标记的性能
     const withCoords = validCached.filter(i => i.lng && i.lat);
@@ -150,6 +132,44 @@ async function loadCachedCompanies() {
       showLocateStatus(`已加载 ${withCoords.length} 个标记（${validCached.length - withCoords.length} 条待定位）`, 3000);
     }
   } catch (e) {}
+}
+
+// 筛选新店点击处理 - 用内联输入框替代prompt
+function filterNewStoreClick() {
+  const container = document.getElementById('storeList');
+  // 在列表顶部插入输入框
+  const existingInput = document.getElementById('filterMonthsInput');
+  if (existingInput) {
+    existingInput.focus();
+    return;
+  }
+
+  const header = container.querySelector('div:first-child');
+  const inputDiv = document.createElement('div');
+  inputDiv.id = 'filterInputArea';
+  inputDiv.style.cssText = 'padding:8px 12px;border-bottom:1px solid var(--border-color);display:flex;gap:6px;align-items:center;';
+  inputDiv.innerHTML = `
+    <input type="number" id="filterMonthsInput" value="2" min="1" max="24" style="width:50px;padding:4px 8px;border:1px solid var(--border-color);border-radius:4px;background:var(--bg-input);color:var(--text-primary);font-size:13px;" />
+    <span style="font-size:12px;color:var(--text-secondary);">个月内</span>
+    <button class="btn btn-success" id="doFilterBtn" style="padding:3px 10px;font-size:11px;">确定</button>
+    <button class="btn btn-cancel" id="cancelFilterBtn" style="padding:3px 10px;font-size:11px;">取消</button>
+  `;
+
+  header.after(inputDiv);
+
+  document.getElementById('doFilterBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = parseInt(document.getElementById('filterMonthsInput').value) || 2;
+    inputDiv.remove();
+    filterCachedByMonths(window._allCachedData, m);
+  });
+
+  document.getElementById('cancelFilterBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    inputDiv.remove();
+  });
+
+  document.getElementById('filterMonthsInput').focus();
 }
 
 // 按月数筛选新店
@@ -166,6 +186,9 @@ function filterCachedByMonths(allItems, months) {
   filtered.forEach(item => { item._isNew = true; });
   filtered.sort((a, b) => new Date(b.regDate).getTime() - new Date(a.regDate).getTime());
 
+  // 更新地图标记：只显示筛选结果中有坐标的
+  updateMapMarkersForFilter(filtered);
+
   window._nearbyPois = filtered;
   const container = document.getElementById('storeList');
 
@@ -173,7 +196,7 @@ function filterCachedByMonths(allItems, months) {
     <div style="padding:10px 12px;border-bottom:1px solid var(--border-color);">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
         <span style="font-size:13px;color:#52c41a;font-weight:600;">${months}个月内新店 (${filtered.length}家)</span>
-        <button class="btn btn-cancel" id="showAllCachedBtn" style="padding:3px 8px;font-size:11px;">显示全部</button>
+        <button class="btn btn-danger" id="showAllCachedBtn" style="padding:3px 8px;font-size:11px;">取消筛选</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:6px;">
         <button class="btn btn-success" id="filterNewBtn2" style="padding:3px 8px;font-size:11px;flex:1;">重新筛选</button>
@@ -195,42 +218,65 @@ function filterCachedByMonths(allItems, months) {
       </div>
     `).join('')}
   `;
+  // 事件由全局委托处理
+}
 
-  document.getElementById('showAllCachedBtn').addEventListener('click', () => {
-    showingCachedList = false;
-    loadCachedCompanies();
-  });
-  document.getElementById('filterNewBtn2').addEventListener('click', () => {
-    const m = prompt('显示几个月内注册的新店？', String(months));
-    if (!m) return;
-    filterCachedByMonths(allItems, parseInt(m) || 2);
-  });
-  document.getElementById('toggleMarkersBtn2').addEventListener('click', toggleCachedMarkers);
-  container.addEventListener('click', handleCachedListClick);
+// 筛选后更新地图标记（只显示筛选结果中有坐标的）
+function updateMapMarkersForFilter(items) {
+  if (!cachedCluster) return;
+  const withCoords = items.filter(i => i.lng && i.lat);
+  const points = withCoords.map((item, i) => ({
+    lnglat: [item.lng, item.lat],
+    name: item.name,
+    _isNew: true,
+    _idx: i
+  }));
+  cachedClusterData = points;
+  cachedCluster.setData(points);
+}
+
+// 恢复地图标记为全部缓存数据
+function restoreAllMapMarkers() {
+  if (!cachedCluster || !window._allCachedData) return;
+  const withCoords = window._allCachedData.filter(i => i.lng && i.lat);
+  const points = withCoords.map((item, i) => ({
+    lnglat: [item.lng, item.lat],
+    name: item.name,
+    _isNew: item._isNew,
+    _idx: window._allCachedData.indexOf(item)
+  }));
+  cachedClusterData = points;
+  cachedCluster.setData(points);
 }
 
 // 隐藏/显示地图标点
 function toggleCachedMarkers() {
   markersVisible = !markersVisible;
-  // 聚合标记
+
   if (cachedCluster) {
     if (markersVisible) {
-      cachedCluster.setMap(map);
+      // 重新设置数据显示
+      cachedCluster.setData(cachedClusterData || []);
     } else {
-      cachedCluster.setMap(null);
+      // 清空数据隐藏
+      cachedCluster.setData([]);
     }
   }
+
   // 单独标记
   cachedMarkers.forEach(m => {
     if (markersVisible) m.show();
     else m.hide();
   });
+
   const btn = document.getElementById('toggleMarkersBtn') || document.getElementById('toggleMarkersBtn2');
   if (btn) btn.textContent = markersVisible ? '隐藏标点' : '显示标点';
 }
 
 // 点击缓存列表卡片 - 即时地理编码并定位
 async function handleCachedListClick(e) {
+  // 忽略按钮点击
+  if (e.target.closest('button')) return;
   const card = e.target.closest('.store-card');
   if (!card) return;
 
@@ -240,7 +286,7 @@ async function handleCachedListClick(e) {
 
   // 如果已有坐标，直接定位
   if (item.lng && item.lat) {
-    map.setZoomAndCenter(16, [item.lng, item.lat]);
+    map.setZoomAndCenter(18, [item.lng, item.lat]);
     return;
   }
 
@@ -254,7 +300,7 @@ async function handleCachedListClick(e) {
         const loc = geoData.geocodes[0].location.split(',');
         item.lng = parseFloat(loc[0]);
         item.lat = parseFloat(loc[1]);
-        map.setZoomAndCenter(16, [item.lng, item.lat]);
+        map.setZoomAndCenter(18, [item.lng, item.lat]);
 
         // 添加标记并缓存坐标
         addCachedMarker(item, idx);
@@ -329,8 +375,10 @@ function loadCachedMarkersToMap(items, allItems) {
     _idx: allItems.indexOf(item)
   }));
 
+  cachedClusterData = points;
   cachedCluster = new AMap.MarkerCluster(map, points, {
-    gridSize: 60,
+    gridSize: 40,
+    maxZoom: 16,
     renderMarker: function(context) {
       const item = context.data[0];
       const color = item._isNew ? '#52c41a' : '#1890ff';
@@ -338,15 +386,30 @@ function loadCachedMarkersToMap(items, allItems) {
         content: `<div style="background:${color};color:#fff;padding:1px 4px;border-radius:3px;font-size:9px;white-space:nowrap;max-width:90px;overflow:hidden;text-overflow:ellipsis;">${item.name ? item.name.substring(0, 8) : ''}</div>`,
         direction: 'top'
       });
-      // 点击标记定位到列表卡片
+      // 点击标记定位到列表卡片（用名称匹配，避免索引错位）
       context.marker.on('click', () => {
-        const card = document.querySelector(`[data-nearby-idx="${item._idx}"]`);
-        if (card) {
-          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          card.style.borderColor = '#1890ff';
-          setTimeout(() => { card.style.borderColor = ''; }, 2000);
-        }
-        map.setZoomAndCenter(16, item.lnglat);
+        // 先确保列表完全展开
+        const loadMoreBtn = document.getElementById('loadMoreBtn');
+        if (loadMoreBtn) loadMoreBtn.click();
+
+        setTimeout(() => {
+          // 用名称在当前列表中查找对应卡片
+          const allCards = document.querySelectorAll('#storeList .store-card');
+          let targetCard = null;
+          for (const card of allCards) {
+            const nameEl = card.querySelector('.store-card-name');
+            if (nameEl && nameEl.textContent.includes(item.name)) {
+              targetCard = card;
+              break;
+            }
+          }
+          if (targetCard) {
+            targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            targetCard.style.borderColor = '#1890ff';
+            setTimeout(() => { targetCard.style.borderColor = ''; }, 2000);
+          }
+        }, 100);
+        map.setZoomAndCenter(18, item.lnglat);
       });
     }
   });
@@ -409,6 +472,7 @@ let clickSearchCircle = null;
 let nearbyMarkers = [];
 let cachedMarkers = []; // 启动时加载的缓存标记（不随搜索清除）
 let cachedCluster = null; // 标记聚合
+let cachedClusterData = null; // 聚合数据备份
 let showingCachedList = false; // 是否正在显示缓存列表
 let markersVisible = true;
 
@@ -629,15 +693,7 @@ function renderTycResults(companies, region) {
   `;
 
   // 绑定事件
-  document.getElementById('clearNearbyBtn').addEventListener('click', () => {
-    nearbyMarkers.forEach(m => map.remove(m));
-    nearbyMarkers = [];
-    if (clickSearchMarker) { map.remove(clickSearchMarker); clickSearchMarker = null; }
-    if (clickSearchCircle) { map.remove(clickSearchCircle); clickSearchCircle = null; }
-    loadStores();
-  });
-
-  container.addEventListener('click', handleNearbyListClick);
+  // 事件由全局委托处理
 }
 
 // 搜索点击位置附近的餐饮商家
@@ -793,13 +849,7 @@ function sortNearbyByRegDate(pois, threshold) {
   container.innerHTML = headerHtml + cards;
 
   // 重新绑定返回按钮
-  document.getElementById('clearNearbyBtn').addEventListener('click', () => {
-    nearbyMarkers.forEach(m => map.remove(m));
-    nearbyMarkers = [];
-    if (clickSearchMarker) { map.remove(clickSearchMarker); clickSearchMarker = null; }
-    if (clickSearchCircle) { map.remove(clickSearchCircle); clickSearchCircle = null; }
-    loadStores();
-  });
+  // 事件由全局委托处理
 }
 
 // 渲染附近搜索结果到左侧面板
@@ -839,18 +889,7 @@ function renderNearbyResults(pois, clickLng, clickLat) {
   window._nearbyPois = pois;
 
   // 绑定事件
-  document.getElementById('clearNearbyBtn').addEventListener('click', () => {
-    // 清除搜索标记
-    nearbyMarkers.forEach(m => map.remove(m));
-    nearbyMarkers = [];
-    if (clickSearchMarker) { map.remove(clickSearchMarker); clickSearchMarker = null; }
-    if (clickSearchCircle) { map.remove(clickSearchCircle); clickSearchCircle = null; }
-    // 恢复正常列表
-    loadStores();
-  });
-
-  // 导入和定位按钮（事件委托）
-  container.addEventListener('click', handleNearbyListClick);
+  // 事件由全局委托处理
 }
 
 // 处理附近列表点击
@@ -1075,19 +1114,21 @@ function renderMapMarkers(stores) {
 
 // 绑定事件
 function bindEvents() {
-  // 搜索
+  // 搜索（带防抖）
+  let searchTimer = null;
   document.getElementById('searchBtn').addEventListener('click', doSearch);
   document.getElementById('searchInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') doSearch();
   });
+  document.getElementById('searchInput').addEventListener('input', () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(doSearch, 300);
+  });
 
-  // 城市/区域筛选
-  document.getElementById('cityFilter').addEventListener('change', handleCityChange);
-  document.getElementById('districtFilter').addEventListener('change', doSearch);
-
-  // 分类/排序筛选
-  document.getElementById('categoryFilter').addEventListener('change', doSearch);
-  document.getElementById('sortFilter').addEventListener('change', doSearch);
+  // 筛选下拉框
+  document.getElementById('districtFilter').addEventListener('change', applyCacheFilters);
+  document.getElementById('statusFilter').addEventListener('change', applyCacheFilters);
+  document.getElementById('sortFilter').addEventListener('change', applyCacheFilters);
 
   // 新增
   document.getElementById('addStoreBtn').addEventListener('click', () => openAddModal());
@@ -1114,6 +1155,7 @@ function bindEvents() {
   document.getElementById('saveNewStoreDaysBtn').addEventListener('click', saveNewStoreDays);
   document.getElementById('clearCacheBtn').addEventListener('click', clearCacheAction);
   document.getElementById('importExcelBtn').addEventListener('click', importExcelAction);
+  document.getElementById('batchGeocodeBtn').addEventListener('click', batchGeocodeAction);
 
   checkTycLoginStatus();
 
@@ -1139,8 +1181,8 @@ function bindEvents() {
   // 表单提交
   document.getElementById('storeForm').addEventListener('submit', handleFormSubmit);
 
-  // 店铺卡片点击事件
-  document.getElementById('storeList').addEventListener('click', handleStoreListClick);
+  // 店铺卡片点击事件 - 全局事件委托（统一处理所有列表点击）
+  document.getElementById('storeList').addEventListener('click', globalStoreListClick);
 
   // POI结果点击事件
   document.getElementById('poiResults').addEventListener('click', handlePoiResultClick);
@@ -1153,6 +1195,116 @@ function bindEvents() {
       }
     });
   });
+}
+
+// 全局列表点击委托 - 统一处理所有storeList内的点击
+function globalStoreListClick(e) {
+  const btn = e.target.closest('button');
+
+  if (btn) {
+    e.stopPropagation();
+    const id = btn.id;
+
+    if (id === 'clearCachedListBtn') {
+      showingCachedList = false;
+      cachedMarkers.forEach(m => map.remove(m));
+      cachedMarkers = [];
+      if (cachedCluster) cachedCluster.setData([]);
+      loadStores();
+    } else if (id === 'filterNewBtn' || id === 'filterNewBtn2') {
+      filterNewStoreClick();
+    } else if (id === 'toggleMarkersBtn' || id === 'toggleMarkersBtn2') {
+      toggleCachedMarkers();
+    } else if (id === 'showAllCachedBtn' || id === 'cancelFilterImport' || id === 'clearSearchBtn') {
+      showingCachedList = false;
+      document.getElementById('searchInput').value = '';
+      restoreAllMapMarkers();
+      loadCachedCompanies();
+    } else if (id === 'clearNearbyBtn') {
+      nearbyMarkers.forEach(m => map.remove(m));
+      nearbyMarkers = [];
+      if (clickSearchMarker) { map.remove(clickSearchMarker); clickSearchMarker = null; }
+      if (clickSearchCircle) { map.remove(clickSearchCircle); clickSearchCircle = null; }
+      loadStores();
+    } else if (id === 'loadMoreBtn') {
+      if (window._allCachedData) {
+        btn.remove();
+        document.getElementById('storeList').insertAdjacentHTML('beforeend', renderCacheCards(window._allCachedData, 100, window._allCachedData.length));
+      }
+    } else if (id === 'doFilterBtn') {
+      const m = parseInt(document.getElementById('filterMonthsInput').value) || 2;
+      const area = document.getElementById('filterInputArea');
+      if (area) area.remove();
+      filterCachedByMonths(window._allCachedData, m);
+    } else if (id === 'cancelFilterBtn') {
+      const area = document.getElementById('filterInputArea');
+      if (area) area.remove();
+    } else if (btn.classList.contains('btn-import-nearby')) {
+      const idx = parseInt(btn.dataset.nearbyIdx);
+      const poi = window._nearbyPois && window._nearbyPois[idx];
+      if (poi) {
+        importPoiAsStoreFromRest(poi);
+        btn.textContent = '已导入';
+        btn.disabled = true;
+        btn.classList.remove('btn-success');
+        btn.classList.add('btn-cancel');
+      }
+    } else if (btn.classList.contains('btn-detail')) {
+      const store = currentStores.find(s => s.id === btn.dataset.id);
+      if (store) showDetail(store);
+    } else if (btn.classList.contains('btn-edit')) {
+      const store = currentStores.find(s => s.id === btn.dataset.id);
+      if (store) openEditModal(store);
+    } else if (btn.classList.contains('btn-delete')) {
+      handleDelete(btn.dataset.id);
+    }
+    return;
+  }
+
+  // 卡片点击
+  const card = e.target.closest('.store-card');
+  if (!card) return;
+
+  const idx = card.dataset.nearbyIdx;
+  const storeId = card.dataset.id;
+
+  if (idx !== undefined) {
+    const item = window._nearbyPois && window._nearbyPois[parseInt(idx)];
+    if (!item) return;
+    if (item.lng && item.lat) {
+      map.setZoomAndCenter(18, [item.lng, item.lat]);
+    } else if (item.address) {
+      geocodeAndLocate(item, parseInt(idx));
+    }
+  } else if (storeId) {
+    const store = currentStores.find(s => s.id === storeId);
+    if (store && store.lng && store.lat && map) {
+      selectedStoreId = storeId;
+      map.setZoomAndCenter(18, [store.lng, store.lat]);
+    }
+  }
+}
+
+// 即时地理编码并定位
+async function geocodeAndLocate(item, idx) {
+  showLocateStatus('正在定位...');
+  const amapKey = getAmapKey();
+  try {
+    const geoData = await fetchJson(`https://restapi.amap.com/v3/geocode/geo?key=${amapKey}&address=${encodeURIComponent(item.address)}&output=json`);
+    if (geoData.status === '1' && geoData.geocodes && geoData.geocodes[0]) {
+      const loc = geoData.geocodes[0].location.split(',');
+      item.lng = parseFloat(loc[0]);
+      item.lat = parseFloat(loc[1]);
+      map.setZoomAndCenter(18, [item.lng, item.lat]);
+      addCachedMarker(item, idx);
+      await window.api.saveCoords(item.name, item.lng, item.lat);
+      showLocateStatus(`已定位：${item.name}`, 2000);
+    } else {
+      showLocateStatus('无法定位该地址', 2000);
+    }
+  } catch (e) {
+    showLocateStatus('定位失败', 2000);
+  }
 }
 
 // ========== POI搜索功能 ==========
@@ -1515,6 +1667,78 @@ function handleCityChange() {
 
 // ========== 原有功能 ==========
 
+// 应用缓存筛选（区域+状态+排序）
+function applyCacheFilters() {
+  if (!window._allCachedData) return;
+
+  const district = document.getElementById('districtFilter').value;
+  const status = document.getElementById('statusFilter').value;
+  const sort = document.getElementById('sortFilter').value;
+
+  let filtered = window._allCachedData;
+
+  if (district) {
+    filtered = filtered.filter(item => item.district === district || (item.address && item.address.includes(district)));
+  }
+  if (status) {
+    filtered = filtered.filter(item => item.status && item.status.includes(status));
+  }
+
+  if (sort === 'name') {
+    filtered = [...filtered].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh'));
+  } else {
+    filtered = [...filtered].sort((a, b) => {
+      const da = a.regDate ? new Date(a.regDate).getTime() : 0;
+      const db = b.regDate ? new Date(b.regDate).getTime() : 0;
+      return db - da;
+    });
+  }
+
+  const newStoreDays = 30;
+  const threshold = Date.now() - newStoreDays * 24 * 3600 * 1000;
+  filtered.forEach(item => {
+    if (item.regDate) item._isNew = new Date(item.regDate).getTime() > threshold;
+  });
+
+  window._nearbyPois = filtered;
+  const container = document.getElementById('storeList');
+  const newCount = filtered.filter(i => i._isNew).length;
+
+  container.innerHTML = `
+    <div class="list-header">
+      <div class="list-header-title">
+        <span style="font-size:13px;color:var(--text-secondary);">筛选结果 (${filtered.length}家，${newCount}家新店)</span>
+      </div>
+    </div>
+    ${renderCacheCards(filtered, 0, Math.min(filtered.length, 100))}
+  `;
+
+  if (filtered.length > 100) {
+    const btn = document.createElement('div');
+    btn.id = 'loadMoreBtn';
+    btn.style.cssText = 'text-align:center;padding:12px;color:var(--text-secondary);cursor:pointer;font-size:13px;';
+    btn.textContent = `加载更多（${filtered.length - 100}条）`;
+    container.appendChild(btn);
+  }
+
+  updateMapMarkersForFilter(filtered);
+  showingCachedList = true;
+}
+
+// 填充区域下拉框选项（从缓存数据中提取）
+function populateDistrictFilter() {
+  if (!window._allCachedData) return;
+  const districts = new Set();
+  window._allCachedData.forEach(item => {
+    if (item.district) districts.add(item.district);
+  });
+  const select = document.getElementById('districtFilter');
+  select.innerHTML = '<option value="">全部区域</option>';
+  [...districts].sort().forEach(d => {
+    select.innerHTML += `<option value="${d}">${d}</option>`;
+  });
+}
+
 function doSearch() {
   const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
 
@@ -1536,11 +1760,7 @@ function doSearch() {
   }
 
   // 正常搜索本地store
-  const category = document.getElementById('categoryFilter').value;
-  const sort = document.getElementById('sortFilter').value;
-  const city = document.getElementById('cityFilter').value;
-  const district = document.getElementById('districtFilter').value;
-  loadStores({ keyword, category, sort, city, district });
+  loadStores({ keyword });
 }
 
 // 渲染搜索过滤后的缓存列表
@@ -1581,12 +1801,7 @@ function renderFilteredCacheList(items, keyword) {
     `}).join('')}
   `;
 
-  document.getElementById('clearSearchBtn').addEventListener('click', () => {
-    document.getElementById('searchInput').value = '';
-    showingCachedList = false;
-    loadCachedCompanies();
-  });
-  container.addEventListener('click', handleCachedListClick);
+  // 事件由全局委托处理
 }
 
 function handleStoreListClick(e) {
@@ -1937,7 +2152,10 @@ async function openSettings() {
 
 async function updateCacheStats() {
   const stats = await window.api.cacheStats();
-  document.getElementById('cacheStatsText').textContent = `已缓存 ${stats.total} 家企业信息（${(stats.size / 1024).toFixed(1)} KB）`;
+  const all = await window.api.cacheGetAll();
+  const withCoords = all.filter(i => i.lng && i.lat).length;
+  const needGeo = all.filter(i => i.address && !i.lng).length;
+  document.getElementById('cacheStatsText').textContent = `${stats.total} 家（${withCoords} 有坐标，${needGeo} 待编码）`;
 }
 
 async function clearCacheAction() {
@@ -1950,13 +2168,150 @@ async function clearCacheAction() {
 async function importExcelAction() {
   const result = await window.api.importExcel();
   if (result.success) {
-    alert(`导入成功！\n\n文件：${result.file}\n本次处理：${result.count} 条\n缓存总计：${result.totalInCache} 家企业\n\n（相同企业名称会自动去重覆盖）`);
     updateCacheStats();
     showingCachedList = false;
     loadCachedCompanies();
+    showImportResultToast(result);
   } else if (result.error !== '取消选择') {
     alert('导入失败：' + result.error);
   }
+}
+
+// 显示导入结果悬浮窗
+function showImportResultToast(result) {
+  const old = document.getElementById('importToast');
+  if (old) old.remove();
+
+  const toast = document.createElement('div');
+  toast.id = 'importToast';
+  toast.style.cssText = 'position:fixed;top:60px;right:20px;background:var(--bg-panel);border:1px solid #52c41a;border-radius:10px;padding:16px 20px;z-index:2000;min-width:280px;box-shadow:0 4px 20px rgba(0,0,0,0.4);';
+  toast.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span style="font-size:14px;font-weight:600;color:#52c41a;">导入完成</span>
+      <span id="closeImportToast" style="cursor:pointer;color:var(--text-secondary);font-size:18px;">&times;</span>
+    </div>
+    <div style="font-size:13px;color:var(--text-primary);line-height:1.8;">
+      <div>文件：${escapeHtml(result.file)}</div>
+      <div>处理：${result.count} 条</div>
+      <div style="color:#52c41a;font-weight:600;">新增：${result.newlyAdded} 家</div>
+      <div style="color:var(--text-secondary);">重复：${result.count - result.newlyAdded} 条</div>
+    </div>
+    ${result.newlyAdded > 0 ? `<button id="filterNewImportsBtn" class="btn btn-success" style="width:100%;margin-top:10px;padding:6px;">筛选本次新增 (${result.newlyAdded}家)</button>` : ''}
+  `;
+
+  document.body.appendChild(toast);
+  document.getElementById('closeImportToast').addEventListener('click', () => toast.remove());
+
+  if (result.newlyAdded > 0 && result.newNames) {
+    document.getElementById('filterNewImportsBtn').addEventListener('click', () => {
+      toast.remove();
+      filterByNames(result.newNames);
+    });
+  }
+
+  setTimeout(() => { if (toast.parentNode) toast.remove(); }, 15000);
+}
+
+// 按企业名称列表筛选显示
+function filterByNames(names) {
+  if (!window._allCachedData) return;
+  const nameSet = new Set(names);
+  const filtered = window._allCachedData.filter(item => nameSet.has(item.name));
+  filtered.sort((a, b) => {
+    const da = a.regDate ? new Date(a.regDate).getTime() : 0;
+    const db = b.regDate ? new Date(b.regDate).getTime() : 0;
+    return db - da;
+  });
+  filtered.forEach(item => { item._isNew = true; });
+
+  window._nearbyPois = filtered;
+  const container = document.getElementById('storeList');
+
+  container.innerHTML = `
+    <div style="padding:10px 12px;border-bottom:1px solid var(--border-color);">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:13px;color:#52c41a;font-weight:600;">本次新增 (${filtered.length}家)</span>
+        <button class="btn btn-danger" id="cancelFilterImport" style="padding:3px 8px;font-size:11px;">取消筛选</button>
+      </div>
+    </div>
+    ${filtered.map((item, idx) => `
+      <div class="store-card new-store" data-nearby-idx="${idx}">
+        <div class="store-card-header">
+          <span class="store-card-name">🆕 ${escapeHtml(item.name || '')}</span>
+          <span class="store-card-badge" style="background:#52c41a;">新增</span>
+        </div>
+        <div class="store-card-info">
+          <span style="color:#52c41a;font-weight:600;">成立：${item.regDate || '未知'}</span>
+          <span class="addr-cell">${item.address ? '地址：' + escapeHtml(item.address) : ''}</span>
+          ${item.legalPerson ? `<span>法人：${escapeHtml(item.legalPerson)}</span>` : ''}
+        </div>
+      </div>
+    `).join('')}
+  `;
+
+  // 事件由全局委托处理
+}
+
+let geocodingActive = false;
+
+async function batchGeocodeAction() {
+  if (geocodingActive) {
+    geocodingActive = false; // 停止
+    document.getElementById('batchGeocodeBtn').textContent = '批量地理编码（获取坐标）';
+    return;
+  }
+
+  const cached = await window.api.cacheGetAll();
+  const needGeocode = cached.filter(i => i.address && i.name && !i.lng);
+
+  if (needGeocode.length === 0) {
+    alert('所有有地址的企业已有坐标，无需编码。');
+    return;
+  }
+
+  if (!confirm(`共 ${needGeocode.length} 条需要地理编码。\n\n将在后台运行（约 ${Math.ceil(needGeocode.length / 30)} 分钟），期间可正常使用软件。\n\n点击"确定"开始，再次点击按钮可停止。`)) {
+    return;
+  }
+
+  geocodingActive = true;
+  const btn = document.getElementById('batchGeocodeBtn');
+  btn.textContent = '停止编码';
+  btn.style.background = '#ff4d4f';
+  const progressEl = document.getElementById('geocodeProgress');
+
+  const amapKey = getAmapKey();
+  let done = 0;
+  let success = 0;
+
+  for (let i = 0; i < needGeocode.length; i++) {
+    if (!geocodingActive) break;
+
+    const item = needGeocode[i];
+    try {
+      const geoData = await fetchJson(`https://restapi.amap.com/v3/geocode/geo?key=${amapKey}&address=${encodeURIComponent(item.address)}&output=json`);
+      if (geoData.status === '1' && geoData.geocodes && geoData.geocodes[0]) {
+        const loc = geoData.geocodes[0].location.split(',');
+        await window.api.saveCoords(item.name, parseFloat(loc[0]), parseFloat(loc[1]));
+        success++;
+      }
+    } catch (e) {}
+
+    done++;
+    if (done % 5 === 0) {
+      progressEl.textContent = `进度：${done}/${needGeocode.length}（成功 ${success}）`;
+      progressEl.style.color = '#13c2c2';
+    }
+
+    // 高德免费API限制：约30次/秒，留余量
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  geocodingActive = false;
+  btn.textContent = '批量地理编码（获取坐标）';
+  btn.style.background = '';
+  progressEl.textContent = `完成！${success}/${done} 条成功编码。重启应用后生效。`;
+  progressEl.style.color = '#52c41a';
+  updateCacheStats();
 }
 
 async function updateTycStatusDisplay() {
