@@ -1,0 +1,54 @@
+{
+  "name": "restaurant-info-tool",
+  "version": "1.1.0",
+  "description": "餐饮新开店铺信息查询工具",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "electron-builder --win",
+    "build:dir": "electron-builder --win --dir"
+  },
+  "build": {
+    "appId": "com.restaurant.info-tool",
+    "productName": "餐饮新店查询",
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": null
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "餐饮新店查询"
+    },
+    "files": [
+      "**/*",
+      "!node_modules/electron/**",
+      "!node_modules/electron-builder/**"
+    ],
+    "extraResources": [
+      {
+        "from": "scripts/",
+        "to": "scripts/"
+      }
+    ]
+  },
+  "keywords": [
+    "餐饮",
+    "店铺查询",
+    "营业执照",
+    "地图"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  }
+}

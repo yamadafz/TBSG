@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>餐饮新开店铺信息查询工具</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- 高德地图 JS API -->
+  <script src="https://webapi.amap.com/maps?v=2.0&key=f960917f07cf11acbe3f0bf2c4ce78e7&plugin=AMap.Geocoder,AMap.PlaceSearch,AMap.Marker,AMap.Geolocation,AMap.CitySearch,AMap.Circle,AMap.MarkerCluster"></script>
+</head>
+<body>
+  <div class="app-container">
+    <!-- 顶部工具栏 -->
+    <header class="toolbar">
+      <h1 class="app-title">餐饮新开店铺信息查询</h1>
+      <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="搜索店铺名称、地址、经营类型..." />
+        <button id="searchBtn" class="btn btn-primary">搜索</button>
+        <button id="locateBtn" class="btn btn-locate" title="定位当前位置">定位</button>
+        <button id="newStoreSearchBtn" class="btn btn-new-store" title="查询指定区域最近注册的餐饮新店">查询新店</button>
+        <button id="poiSearchBtn" class="btn btn-poi" title="通过高德地图POI搜索附近餐饮店铺">POI搜索</button>
+        <button id="gsxtSearchBtn" class="btn btn-gsxt" title="在国家企业信用信息公示系统查询营业执照">工商查询</button>
+        <button id="addStoreBtn" class="btn btn-success">+ 新增店铺</button>
+        <button id="settingsBtn" class="btn btn-settings" title="设置">设置</button>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="main-content">
+      <!-- 左侧店铺列表 -->
+      <aside class="store-list-panel">
+        <div class="panel-header">
+          <h2>店铺列表</h2>
+          <div class="filter-bar">
+            <select id="districtFilter">
+              <option value="">全部区域</option>
+            </select>
+            <select id="statusFilter">
+              <option value="">全部状态</option>
+              <option value="开业">开业</option>
+              <option value="存续">存续</option>
+              <option value="注销">注销</option>
+            </select>
+            <select id="sortFilter">
+              <option value="newest">最新注册</option>
+              <option value="name">按名称</option>
+            </select>
+          </div>
+        </div>
+        <div class="store-list" id="storeList">
+          <!-- 动态渲染 -->
+        </div>
+      </aside>
+
+      <!-- 右侧地图区域 -->
+      <section class="map-panel">
+        <div id="mapContainer" class="map-container"></div>
+      </section>
+    </main>
+
+    <!-- 店铺详情弹窗 -->
+    <div class="modal-overlay" id="detailModal" style="display:none;">
+      <div class="modal-content">
+        <button class="modal-close" id="closeDetailModal">&times;</button>
+        <div id="detailContent"></div>
+      </div>
+    </div>
+
+    <!-- 新增/编辑店铺弹窗 -->
+    <div class="modal-overlay" id="addModal" style="display:none;">
+      <div class="modal-content modal-form">
+        <button class="modal-close" id="closeAddModal">&times;</button>
+        <h2 id="formTitle">新增店铺</h2>
+        <form id="storeForm">
+          <input type="hidden" id="storeId" />
+          <div class="form-group">
+            <label for="storeName">店铺名称 *</label>
+            <input type="text" id="storeName" required />
+          </div>
+          <div class="form-group">
+            <label for="storeAddress">详细地址 *</label>
+            <input type="text" id="storeAddress" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="storeLng">经度</label>
+              <input type="number" step="0.000001" id="storeLng" />
+            </div>
+            <div class="form-group">
+              <label for="storeLat">纬度</label>
+              <input type="number" step="0.000001" id="storeLat" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="storeCategory">经营类型 *</label>
+              <select id="storeCategory" required>
+                <option value="">请选择</option>
+                <option value="中餐">中餐</option>
+                <option value="西餐">西餐</option>
+                <option value="火锅">火锅</option>
+                <option value="烧烤">烧烤</option>
+                <option value="奶茶饮品">奶茶饮品</option>
+                <option value="快餐">快餐</option>
+                <option value="甜品烘焙">甜品烘焙</option>
+                <option value="日韩料理">日韩料理</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="storeOpenDate">开业日期 *</label>
+              <input type="date" id="storeOpenDate" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="storeOwner">法人/负责人</label>
+            <input type="text" id="storeOwner" />
+          </div>
+          <div class="form-group">
+            <label for="storePhone">联系电话</label>
+            <input type="text" id="storePhone" />
+          </div>
+          <fieldset class="form-fieldset">
+            <legend>营业执照信息</legend>
+            <div class="form-group">
+              <label for="licenseNo">统一社会信用代码</label>
+              <input type="text" id="licenseNo" />
+            </div>
+            <div class="form-group">
+              <label for="licenseName">企业名称</label>
+              <input type="text" id="licenseName" />
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="licenseType">企业类型</label>
+                <input type="text" id="licenseType" placeholder="如：个体工商户" />
+              </div>
+              <div class="form-group">
+                <label for="licenseDate">注册日期</label>
+                <input type="date" id="licenseDate" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="licenseScope">经营范围</label>
+              <textarea id="licenseScope" rows="3"></textarea>
+            </div>
+          </fieldset>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">保存</button>
+            <button type="button" class="btn btn-cancel" id="cancelForm">取消</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+    <!-- POI搜索弹窗 -->
+    <div class="modal-overlay" id="poiModal" style="display:none;">
+      <div class="modal-content modal-form">
+        <button class="modal-close" id="closePoiModal">&times;</button>
+        <h2><span class="source-badge badge-amap">高德地图</span> POI餐饮搜索</h2>
+        <div class="form-group">
+          <label for="poiCity">城市</label>
+          <input type="text" id="poiCity" value="北京" placeholder="输入城市名" />
+        </div>
+        <div class="form-group">
+          <label for="poiKeyword">搜索关键词</label>
+          <input type="text" id="poiKeyword" placeholder="如：新开火锅、奶茶店..." />
+        </div>
+        <div class="form-group">
+          <label for="poiRadius">搜索范围（米，基于当前地图中心）</label>
+          <input type="number" id="poiRadius" value="5000" min="500" max="50000" step="500" />
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" id="doPoiSearch">开始搜索</button>
+          <button type="button" class="btn btn-cancel" id="cancelPoiSearch">取消</button>
+        </div>
+        <div id="poiResults" class="poi-results"></div>
+      </div>
+    </div>
+
+    <!-- 工商查询弹窗 -->
+    <div class="modal-overlay" id="gsxtModal" style="display:none;">
+      <div class="modal-content modal-form">
+        <button class="modal-close" id="closeGsxtModal">&times;</button>
+        <h2><span class="source-badge badge-gsxt">工商公示</span> 企业信用信息查询</h2>
+        <p class="gsxt-desc">通过国家企业信用信息公示系统查询企业营业执照和注册信息。</p>
+        <div class="form-group">
+          <label for="gsxtKeyword">企业名称 / 统一社会信用代码</label>
+          <input type="text" id="gsxtKeyword" placeholder="输入企业名称或信用代码" />
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" id="doGsxtSearch">查询（跳转公示系统）</button>
+          <button type="button" class="btn btn-cancel" id="cancelGsxtSearch">取消</button>
+        </div>
+        <div class="gsxt-info">
+          <p>数据来源：<strong>国家企业信用信息公示系统</strong></p>
+          <p>网址：https://www.gsxt.gov.cn</p>
+          <p class="gsxt-tip">提示：查询到信息后可手动录入到本系统中。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 查询新店弹窗 -->
+    <div class="modal-overlay" id="newStoreModal" style="display:none;">
+      <div class="modal-content modal-form">
+        <button class="modal-close" id="closeNewStoreModal">&times;</button>
+        <h2 style="color:#52c41a;">查询最新注册餐饮店铺</h2>
+        <div class="form-group">
+          <label for="newStoreLocation">搜索地点</label>
+          <input type="text" id="newStoreLocation" placeholder="输入地点，如：广州市天河区东圃街道" />
+          <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">或点击下方按钮后在地图上点选位置</p>
+        </div>
+        <div class="form-group">
+          <button class="btn btn-locate" id="pickLocationBtn" style="width:100%;">在地图上选择位置</button>
+        </div>
+        <div class="form-group">
+          <label for="newStoreMonths">注册时间范围</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="number" id="newStoreMonths" min="1" max="24" value="2" style="width:80px;" />
+            <span style="font-size:13px;color:var(--text-secondary);">个月内</span>
+          </div>
+          <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">搜索指定时间内新注册的餐饮企业</p>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-success" id="doNewStoreSearch" style="flex:1;">开始搜索</button>
+          <button type="button" class="btn btn-cancel" id="cancelNewStoreSearch">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置弹窗 -->
+    <div class="modal-overlay" id="settingsModal" style="display:none;">
+      <div class="modal-content modal-form">
+        <button class="modal-close" id="closeSettingsModal">&times;</button>
+        <h2>设置</h2>
+
+        <fieldset class="form-fieldset">
+          <legend>天眼查配置（企业工商信息自动查询）</legend>
+          <div class="tyc-status" id="tycStatus">
+            <span class="status-dot" id="tycStatusDot"></span>
+            <span id="tycStatusText">未连接</span>
+          </div>
+          <div class="form-group">
+            <label for="tycApiKeyInput">API Key</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="tycApiKeyInput" placeholder="输入天眼查 API Key" style="flex:1;" />
+              <button class="btn btn-primary" id="tycSaveKeyBtn">保存</button>
+            </div>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">从 https://ai.tianyancha.com 获取</p>
+          </div>
+          <div class="form-group">
+            <label>或通过 MCP 登录获取</label>
+            <button class="btn btn-tyc" id="tycMcpLoginBtn" style="width:100%;">MCP 登录天眼查</button>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">使用天眼查账号扫码授权，自动获取访问凭证</p>
+          </div>
+          <div class="form-group">
+            <button class="btn btn-primary" id="tycTestBtn" style="width:100%;">测试连接</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-fieldset">
+          <legend>新店判定</legend>
+          <div class="form-group">
+            <label for="newStoreDays">注册时间在多少天内视为"新店"</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="number" id="newStoreDays" min="1" max="365" value="30" style="width:80px;" />
+              <span style="font-size:13px;color:var(--text-secondary);">天</span>
+              <button class="btn btn-primary" id="saveNewStoreDaysBtn">保存</button>
+            </div>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">默认30天，即注册日期在30天内的店铺会标记为"新店"</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-fieldset">
+          <legend>缓存管理</legend>
+          <div class="form-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span id="cacheStatsText" style="font-size:13px;color:var(--text-secondary);">加载中...</span>
+              <button class="btn btn-danger" id="clearCacheBtn" style="padding:4px 12px;font-size:12px;">清空缓存</button>
+            </div>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">已查询过的企业信息会自动缓存，再次查询时直接显示无需等待</p>
+          </div>
+          <div class="form-group">
+            <button class="btn btn-primary" id="importExcelBtn" style="width:100%;">导入企业数据（Excel）</button>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">支持爱企查、天眼查导出的 xls/xlsx 文件，需包含"企业名称"和"成立日期"列</p>
+          </div>
+          <div class="form-group">
+            <button class="btn btn-locate" id="batchGeocodeBtn" style="width:100%;">批量地理编码（获取坐标）</button>
+            <p id="geocodeProgress" style="font-size:11px;color:var(--text-secondary);margin-top:4px;">将有地址但无坐标的企业转换为地图坐标，后台运行不影响使用</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-fieldset">
+          <legend>高德地图配置</legend>
+          <div class="form-group">
+            <label for="amapKeyInput">高德地图 API Key</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="amapKeyInput" placeholder="高德地图 Web JS API Key" style="flex:1;" />
+              <button class="btn btn-primary" id="amapSaveKeyBtn">保存</button>
+            </div>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">从 https://console.amap.com 获取（重启后生效）</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-fieldset">
+          <legend>关于</legend>
+          <div style="text-align:center;padding:8px 0;">
+            <p style="font-size:15px;font-weight:600;color:var(--primary);margin-bottom:6px;">餐饮新店查询工具</p>
+            <p style="font-size:13px;color:var(--text-primary);">版本：v1.1.0</p>
+            <p style="font-size:13px;color:var(--text-secondary);margin-top:4px;">开发者：唐子洪</p>
+            <p style="font-size:11px;color:var(--text-secondary);margin-top:8px;">基于 Electron + 高德地图 + 天眼查 MCP</p>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
